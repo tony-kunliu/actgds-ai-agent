@@ -3,14 +3,31 @@ import { z } from "zod";
 
 // check_availability — 查 Cal.com 实时空闲。
 // 规则：预约时间绝不能凭记忆编造，必须调这个工具。
-// TODO（阶段 2）：接 Cal.com API v2（CAL_API_KEY + event type id），
-// 现在先返回未配置状态，避免返回编造的空闲时间。
+// 接 Cal.com API v2（GET /v2/slots，cal-api-version: 2024-09-04），v1 已停用。
+// API key 设置页：https://app.cal.com/settings/developer/api-keys
+// （旧地址 /settings/my-account/api-keys 已 404）。
+// Tony 的主课 event type ID 默认 7209916（ACT Golden Driving School |
+// Tony Driving Lesson，默认 90 分钟）；其他：QA 8023251、Secret 7209846、
+// 30 min 7209845、15 min 7209844。
+// Anna 的 event type 不在 Tony 账号里（无团队）：CAL_ANNA_EVENT_TYPE_ID
+// 需用 Anna 自己账号的 key 和 event type ID 另填；Tony 的 key 查不到 Anna
+// 的空闲，未配置时走下面的“未配置转人工”分支，不报错、不编造。
+// 未配置或查询失败时返回 configured: false，绝不编造“有空”。
 
 const CAL_API_KEY = process.env.CAL_API_KEY;
 const EVENT_TYPES: Record<string, string | undefined> = {
-  Tony: process.env.CAL_TONY_EVENT_TYPE_ID,
+  Tony: process.env.CAL_TONY_EVENT_TYPE_ID ?? "7209916",
   Anna: process.env.CAL_ANNA_EVENT_TYPE_ID,
 };
+
+const CONTACT_NOTE =
+  "请转人工确认：Tony 0416 575 688 / Anna 0425 404 920。";
+const TIME_ZONE = "Australia/Sydney";
+
+interface CalSlotsResponse {
+  status?: string;
+  data?: Record<string, Array<{ start: string; end: string }>>;
+}
 
 export const checkAvailabilityTool = tool({
   description:
@@ -33,20 +50,93 @@ export const checkAvailabilityTool = tool({
         date,
         available: null,
         slots: [],
-        note: "Cal.com 未配置（缺 CAL_API_KEY 或 event type id），请转人工确认：Tony 0416 575 688 / Anna 0425 404 920。",
+        note: `Cal.com 未配置（缺 CAL_API_KEY 或 event type id）。${CONTACT_NOTE}`,
       };
     }
-    // TODO: GET https://api.cal.com/v2/slots?eventTypeId=...&start=...&end=...
-    // 用 date + durationMinutes 过滤，返回可约开始时间列表。
-    return {
-      configured: true,
-      instructor,
-      date,
-      time: time ?? null,
-      durationMinutes,
-      available: null,
-      slots: [],
-      note: "TODO: Cal.com API 接入待实现。",
-    };
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      return {
+        configured: false,
+        instructor,
+        date,
+        available: null,
+        slots: [],
+        note: `日期格式不对，需要 YYYY-MM-DD。${CONTACT_NOTE}`,
+      };
+    }
+
+    try {
+      const params = new URLSearchParams({
+        eventTypeId: EVENT_TYPES[instructor] as string,
+        start: date,
+        end: date,
+        timeZone: TIME_ZONE,
+        format: "range",
+        duration: String(durationMinutes),
+      });
+      const res = await fetch(`https://api.cal.com/v2/slots?${params}`, {
+        headers: {
+          Authorization: `Bearer ${CAL_API_KEY}`,
+          "cal-api-version": "2024-09-04",
+        },
+      });
+
+      if (!res.ok) {
+        return {
+          configured: false,
+          instructor,
+          date,
+          available: null,
+          slots: [],
+          note: `Cal.com 查询失败（HTTP ${res.status}），请稍后重试或转人工确认：Tony 0416 575 688 / Anna 0425 404 920。`,
+        };
+      }
+
+      const body = (await res.json()) as CalSlotsResponse;
+      if (
+        body.status !== "success" ||
+        typeof body.data !== "object" ||
+        body.data === null
+      ) {
+        return {
+          configured: false,
+          instructor,
+          date,
+          available: null,
+          slots: [],
+          note: `Cal.com 返回了无法识别的结果。${CONTACT_NOTE}`,
+        };
+      }
+
+      // data 按日期分组；只取所查那天的时段（format=range 返回 {start, end}）。
+      const daySlots = body.data[date] ?? [];
+      const matching = time
+        ? daySlots.filter((s) => s.start.slice(11, 16) === time)
+        : daySlots;
+      const slots = matching.map((s) => s.start);
+      const available = slots.length > 0;
+
+      return {
+        configured: true,
+        instructor,
+        date,
+        time: time ?? null,
+        durationMinutes,
+        available,
+        slots: slots.slice(0, 10),
+        note: available
+          ? `${date} ${time ? `${time} 有空` : `共有 ${slots.length} 个可约时段`}（${durationMinutes} 分钟，以 Cal.com 实时日历为准）。`
+          : `${date}${time ? ` ${time}` : ""} 没有可约时段，请换个时间或转人工确认。`,
+      };
+    } catch {
+      return {
+        configured: false,
+        instructor,
+        date,
+        available: null,
+        slots: [],
+        note: `Cal.com 查询出错（网络或服务异常）。${CONTACT_NOTE}`,
+      };
+    }
   },
 });
