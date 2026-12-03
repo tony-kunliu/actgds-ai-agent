@@ -2,8 +2,62 @@ import { tool } from "ai";
 import { z } from "zod";
 
 // calculate_commute — 估算学员住处到上课地点的通勤时间。
-// TODO（阶段 2）：接入地图 API（例如 Google Maps Distance Matrix），
-// 按实时路况返回驾车时间。现在只做输入校验与结构化返回，不编造分钟数。
+// 免费服务，无需 key：
+// - 地理编码：Nominatim（OpenStreetMap），https://nominatim.openstreetmap.org
+// - 路线时长：OSRM 公共演示服务器 https://router.project-osrm.org
+// 两者都可能限流或不可用；失败时一律返回 estimateMinutes: null，不编造分钟数。
+
+const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
+const OSRM_URL = "https://router.project-osrm.org/route/v1/driving";
+const USER_AGENT = "actgds-ai-agent/0.1 (contact: info@actgds.com.au)";
+
+// Nominatim 使用政策：最多 1 请求/秒。串行查、两次请求之间至少间隔 1.1 秒。
+let lastNominatimAt = 0;
+async function nominatimFetch(url: string) {
+  const wait = 1100 - (Date.now() - lastNominatimAt);
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastNominatimAt = Date.now();
+  return fetch(url, {
+    headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+  });
+}
+
+async function geocode(
+  place: string,
+): Promise<{ lat: number; lon: number } | null> {
+  // 同一个地名换几种写法依次试：实测 "Whitlam, Canberra, ACT" 查不到，
+  // "Whitlam, ACT" 和 "Whitlam, Australian Capital Territory" 能查到；
+  // "Gungahlin, Australian Capital Territory" 比 "Gungahlin, Canberra" 更准（后者会命中 Gungahlin Drive）。
+  const queries = [
+    `${place}, Australian Capital Territory, Australia`,
+    `${place}, ACT, Australia`,
+    `${place}, Canberra, ACT, Australia`,
+  ];
+  for (const q of queries) {
+    const url = `${NOMINATIM_URL}?${new URLSearchParams({
+      format: "json",
+      limit: "1",
+      q,
+    })}`;
+    try {
+      const res = await nominatimFetch(url);
+      if (!res.ok) continue;
+      const data = (await res.json()) as Array<{ lat: string; lon: string }>;
+      if (!Array.isArray(data) || data.length === 0) continue;
+      const lat = Number(data[0].lat);
+      const lon = Number(data[0].lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      return { lat, lon };
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+interface OsrmResponse {
+  routes?: Array<{ duration?: number; distance?: number }>;
+}
 
 export const calculateCommuteTool = tool({
   description:
@@ -17,13 +71,73 @@ export const calculateCommuteTool = tool({
     mode: z.enum(["driving", "bus"]).default("driving").describe("出行方式"),
   }),
   execute: async ({ suburb, destination, mode }) => {
-    // TODO: 接入地图 API 后按 suburb + destination 实时计算。
-    return {
-      suburb,
-      destination,
-      mode,
-      estimateMinutes: null,
-      note: "通勤时间估算尚未接入地图 API，请以教练确认为准；一般建议预留充足时间提前到达。",
-    };
+    if (mode !== "driving") {
+      return {
+        suburb,
+        destination,
+        mode,
+        estimateMinutes: null,
+        note: "目前只支持驾车通勤估算；公交请以教练确认为准。",
+      };
+    }
+
+    try {
+      // 串行查两个地点（Nominatim 限流 1 请求/秒，见上面节流）。
+      const from = await geocode(suburb);
+      const to = await geocode(destination);
+      if (!from || !to) {
+        return {
+          suburb,
+          destination,
+          mode,
+          estimateMinutes: null,
+          note: "没找到该 suburb 的位置，请确认拼写或以教练确认为准。",
+        };
+      }
+
+      const url =
+        `${OSRM_URL}/${from.lon},${from.lat};${to.lon},${to.lat}?overview=false`;
+      const res = await fetch(url, {
+        headers: { "User-Agent": USER_AGENT },
+      });
+      if (!res.ok) {
+        return {
+          suburb,
+          destination,
+          mode,
+          estimateMinutes: null,
+          note: "路线服务暂时不可用，请以教练确认为准。",
+        };
+      }
+
+      const data = (await res.json()) as OsrmResponse;
+      const durationSec = data.routes?.[0]?.duration;
+      if (typeof durationSec !== "number" || !Number.isFinite(durationSec)) {
+        return {
+          suburb,
+          destination,
+          mode,
+          estimateMinutes: null,
+          note: "路线服务没有返回可用时长，请以教练确认为准。",
+        };
+      }
+
+      const estimateMinutes = Math.round(durationSec / 60);
+      return {
+        suburb,
+        destination,
+        mode,
+        estimateMinutes,
+        note: `驾车约 ${estimateMinutes} 分钟（按当前路况估算，约数；具体接送安排以教练确认为准）。`,
+      };
+    } catch {
+      return {
+        suburb,
+        destination,
+        mode,
+        estimateMinutes: null,
+        note: "通勤估算服务暂时不可用，请以教练确认为准。",
+      };
+    }
   },
 });
