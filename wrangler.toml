@@ -1,0 +1,11 @@
+# Cloudflare Workers 配置（经 @opennextjs/cloudflare 编译后部署）。
+# 直接 `wrangler deploy` 跑不起来这个 Next.js 应用，部署命令见 docs/deployment.md。
+name = "actgds-ai-agent"
+compatibility_date = "2026-12-03"
+compatibility_flags = ["nodejs_compat"]
+
+# OpenNext 构建产物入口（npx opennextjs-cloudflare build 生成 .open-next/worker.js）
+main = ".open-next/worker.js"
+
+[vars]
+# 非敏感配置可放这里；密钥一律用 `wrangler secret put` 设置，不要写进文件。
