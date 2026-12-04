@@ -88,6 +88,17 @@ const SLOT_DEFAULTS: Record<string, string | number | boolean> = {
   needsHumanHandoff: false,
 };
 
+// 当前日期（澳大利亚悉尼时间）：与生产路由一致，模型没有“今天”的概念，
+// 否则“这周日/明天/下周”等相对日期算不准，check_availability 会拿到错误的日期。
+const today = new Date().toLocaleDateString("zh-CN", {
+  timeZone: "Australia/Sydney",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  weekday: "long",
+});
+const dateBlock = `\n\n今天是 ${today}（澳大利亚悉尼时间）。计算“今天/明天/本周日/下周”等相对日期时以此为准；传给工具的日期用 YYYY-MM-DD 格式。`;
+
 async function runCase(c: GoldenCase): Promise<CaseResult> {
   const details: string[] = [];
   try {
@@ -99,7 +110,7 @@ async function runCase(c: GoldenCase): Promise<CaseResult> {
 
     const result = await generateText({
       model: google(MODEL_ID),
-      system: SYSTEM_PROMPT,
+      system: SYSTEM_PROMPT + dateBlock,
       messages: [{ role: "user" as const, content: c.user_input }],
       tools: {
         check_availability: checkAvailabilityTool,
