@@ -126,7 +126,7 @@ export const checkAvailabilityTool = tool({
         slots: slots.slice(0, 10),
         note: available
           ? `${date} ${time ? `${time} 有空` : `共有 ${slots.length} 个可约时段`}（${durationMinutes} 分钟，以 Cal.com 实时日历为准）。`
-          : `${date}${time ? ` ${time}` : ""} 没有可约时段，请换个时间或转人工确认。`,
+          : `${date}${time ? ` ${time}` : ""} 已约满（已查过 Cal.com 实时日历，当天没有可约时段，不是系统故障）。请直接告诉学员当天已满，并问他想换哪天；不要说系统读不到日历，也不要马上转人工——只有学员明确要求找真人，或连续两次都约不上，才调 escalate_to_human。`,
       };
     } catch {
       return {
