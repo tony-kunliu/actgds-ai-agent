@@ -1,4 +1,4 @@
-// 评测运行器 — 跑 evals/golden_dataset.json 的 15 条用例。
+// 评测运行器 — 跑 evals/golden_dataset.json 的 17 条用例。
 // 用法：先在 .env 或环境变量里设置 GOOGLE_GENERATIVE_AI_API_KEY，然后：
 //   npm run eval
 // 没有 key 时直接退出并报错，不会编造结果。
@@ -6,7 +6,9 @@
 //   - expected_facts：回复文本里必须逐字出现（忽略空白字符后子串匹配）；
 //     模型换一种说法也可能判失败，失败时请人工看一眼回复再定。
 //   - expected_tool：本轮调用过的工具名里必须包含该工具。
-//   - expected_slots：用 studentProfileSchema 对原问题再做一次结构化提取，逐项比对。
+//   - expected_slots：两处验证，一是模型经 update_student_profile 合并后的画像
+//     （与生产路由同一机制，没调工具或合错值都判失败），二是用
+//     studentProfileSchema 对原问题再做一次结构化提取（generateObject），逐项比对。
 // 注意：评测会真实调用模型（产生少量 API 用量），且 check_availability 在没有
 // Cal.com key 时返回“未配置”——这不影响 tool 类用例的评分（只看是否调用了工具）。
 
@@ -16,10 +18,14 @@ import { fileURLToPath } from "node:url";
 import { generateText, generateObject, stepCountIs } from "ai";
 import { google } from "@ai-sdk/google";
 import { SYSTEM_PROMPT } from "../lib/agent/system-prompt";
-import { studentProfileSchema } from "../lib/agent/schemas/student-profile";
+import {
+  studentProfileSchema,
+  type StudentProfile,
+} from "../lib/agent/schemas/student-profile";
 import { checkAvailabilityTool } from "../lib/agent/tools/check-availability";
 import { calculateCommuteTool } from "../lib/agent/tools/calculate-commute";
 import { escalateToHumanTool } from "../lib/agent/tools/escalate-to-human";
+import { createUpdateStudentProfileTool } from "../lib/agent/tools/update-student-profile";
 
 // ---- 读本地 .env（没有 dotenv 依赖；已有的环境变量优先，不覆盖）----
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -76,6 +82,12 @@ const stripSpace = (s: string) => s.replace(/\s+/g, "");
 async function runCase(c: GoldenCase): Promise<CaseResult> {
   const details: string[] = [];
   try {
+    // 与生产路由同一机制：模型经 update_student_profile 合并画像，本地收集合并结果。
+    let evalProfile: Partial<StudentProfile> = {};
+    const updateProfileTool = createUpdateStudentProfileTool((patch) => {
+      evalProfile = { ...evalProfile, ...patch };
+    });
+
     const result = await generateText({
       model: google(MODEL_ID),
       system: SYSTEM_PROMPT,
@@ -84,6 +96,7 @@ async function runCase(c: GoldenCase): Promise<CaseResult> {
         check_availability: checkAvailabilityTool,
         calculate_commute: calculateCommuteTool,
         escalate_to_human: escalateToHumanTool,
+        update_student_profile: updateProfileTool,
       },
       stopWhen: stepCountIs(5),
     });
@@ -106,6 +119,20 @@ async function runCase(c: GoldenCase): Promise<CaseResult> {
     }
 
     if (c.expected_slots && Object.keys(c.expected_slots).length > 0) {
+      // 验证一：update_student_profile 合并后的画像（生产机制）。
+      if (!toolNames.includes("update_student_profile")) {
+        details.push("未调用 update_student_profile 更新画像");
+      } else {
+        for (const [key, expected] of Object.entries(c.expected_slots)) {
+          const got = (evalProfile as Record<string, unknown>)[key];
+          if (String(got) !== String(expected)) {
+            details.push(
+              `画像槽位 ${key}：期望 ${expected}，实际 ${got ?? "未更新"}`,
+            );
+          }
+        }
+      }
+      // 验证二：独立结构化提取（generateObject），交叉核对。
       const { object } = await generateObject({
         model: google(MODEL_ID),
         schema: studentProfileSchema,
