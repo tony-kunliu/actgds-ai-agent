@@ -55,13 +55,12 @@
       "expected_facts": [
         "$948",
         "周一至周五",
-        "30",
-        "logbook"
+        "30"
       ],
       "expected_tool": null,
       "id": "rag-package-10h",
       "language": "zh-CN",
-      "notes": "20 小时套餐 $1,878 的 logbook 小时数官网未写，不得编造",
+      "notes": "20 小时套餐 $1,878 的 logbook 小时数官网未写，不得编造；中文回复里 30 小时即指 logbook 小时，不要求出现 logbook 英文原词",
       "user_input": "10 小时套餐多少钱？周末能用吗？"
     },
     {
