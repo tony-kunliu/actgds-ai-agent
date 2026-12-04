@@ -1,10 +1,15 @@
 import { google } from "@ai-sdk/google";
 import { generateText, stepCountIs } from "ai";
+import { z } from "zod";
 import { SYSTEM_PROMPT } from "@/lib/agent/system-prompt";
-import { studentProfileSchema } from "@/lib/agent/schemas/student-profile";
+import {
+  studentProfileSchema,
+  type StudentProfile,
+} from "@/lib/agent/schemas/student-profile";
 import { checkAvailabilityTool } from "@/lib/agent/tools/check-availability";
 import { calculateCommuteTool } from "@/lib/agent/tools/calculate-commute";
 import { escalateToHumanTool } from "@/lib/agent/tools/escalate-to-human";
+import { createUpdateStudentProfileTool } from "@/lib/agent/tools/update-student-profile";
 import { traceAgentCall } from "@/lib/agent/observability";
 
 // 新生咨询 AI Agent — Headless API。
@@ -18,49 +23,131 @@ import { traceAgentCall } from "@/lib/agent/observability";
 
 const MODEL_ID = "gemini-3.8-flash";
 
+// CORS 白名单：只有官网和本地开发能调这个接口。
+const CORS_ALLOWLIST = [
+  "https://actgds.com",
+  "https://actgds.com.au",
+  "http://localhost:3000",
+];
+
+// 请求体校验：messages 最多 20 条，单条内容最多 1000 字符，
+// 防止畸形请求或超长文本刷爆额度。
+const requestSchema = z.object({
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(["user", "assistant", "system"]),
+        content: z.string().min(1).max(1000),
+      }),
+    )
+    .min(1)
+    .max(20),
+  profile: studentProfileSchema.partial().optional(),
+});
+
+function corsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get("origin");
+  const headers: Record<string, string> = { Vary: "Origin" };
+  if (origin && CORS_ALLOWLIST.includes(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
+}
+
+function jsonWithCors(req: Request, data: unknown, status: number): Response {
+  return Response.json(data, { status, headers: corsHeaders(req) });
+}
+
+// 浏览器跨域预检：官网前端在 POST 之前会先发 OPTIONS。
+export async function OPTIONS(req: Request) {
+  return new Response(null, {
+    status: 204,
+    headers: {
+      ...corsHeaders(req),
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      "Access-Control-Max-Age": "86400",
+    },
+  });
+}
+
 export async function POST(req: Request) {
   if (!process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
-    return Response.json(
+    return jsonWithCors(
+      req,
       {
         error:
           "GOOGLE_GENERATIVE_AI_API_KEY 未配置。请在 .env 或部署环境的 secrets 里设置（Google AI Studio 申请，见 .env.example）。",
       },
-      { status: 500 },
+      500,
     );
   }
 
-  const { messages, profile } = await req.json();
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return jsonWithCors(req, { error: "请求体不是合法的 JSON。" }, 400);
+  }
 
-  // 学员画像：用 Zod 校验前端传来的已提取槽位（缺失项由 Agent 在对话中追问补齐）。
-  const parsedProfile = studentProfileSchema.partial().safeParse(profile ?? {});
-  const knownProfile = parsedProfile.success ? parsedProfile.data : {};
+  const parsed = requestSchema.safeParse(body);
+  if (!parsed.success) {
+    return jsonWithCors(
+      req,
+      {
+        error:
+          "请求格式不正确：messages 需为 1–20 条、单条内容不超过 1000 字符。",
+      },
+      400,
+    );
+  }
+
+  const { messages } = parsed.data;
+
+  // 学员画像：前端传来的已提取槽位 + 本轮模型新提取的（经 update_student_profile 合并）。
+  let knownProfile: Partial<StudentProfile> = {
+    ...(parsed.data.profile ?? {}),
+  };
+  const updateProfileTool = createUpdateStudentProfileTool((patch) => {
+    knownProfile = { ...knownProfile, ...patch };
+  });
+
+  // 已知画像拼进系统提示词，避免模型重复追问已有信息。
+  const profileBlock =
+    Object.keys(knownProfile).length > 0
+      ? `\n\n## 已知学员画像（已有信息不要重复追问；新信息用 update_student_profile 更新）\n${JSON.stringify(knownProfile)}`
+      : "";
 
   try {
     const result = await traceAgentCall("new-student-consultation", async () => {
       return generateText({
         model: google(MODEL_ID),
-        system: SYSTEM_PROMPT,
+        system: SYSTEM_PROMPT + profileBlock,
         messages,
         tools: {
           check_availability: checkAvailabilityTool,
           calculate_commute: calculateCommuteTool,
           escalate_to_human: escalateToHumanTool,
+          update_student_profile: updateProfileTool,
         },
         // 多步工具调用：先查空闲/通勤，再组织回复
         stopWhen: stepCountIs(5),
         // 失败只重试 1 次：免费 key 日限额只有 20 次，重试白白烧额度
         maxRetries: 1,
-        // 已知画像随系统提示词一起给模型，避免重复追问
         experimental_telemetry: { isEnabled: false },
       });
     });
 
-    return Response.json({
-      reply: result.text,
-      knownProfile,
-      // 工具调用记录（供前端判断是否已转人工）
-      toolCalls: result.steps.flatMap((s) => s.toolCalls.map((c) => c.toolName)),
-    });
+    return jsonWithCors(
+      req,
+      {
+        reply: result.text,
+        knownProfile,
+        // 工具调用记录（供前端判断是否已转人工）
+        toolCalls: result.steps.flatMap((s) => s.toolCalls.map((c) => c.toolName)),
+      },
+      200,
+    );
   } catch (err) {
     // 模型调用失败时不要返回空 500：把原因写进日志，并给前端一句能看懂的话。
     const raw = err instanceof Error ? err.message : String(err);
@@ -70,6 +157,6 @@ export async function POST(req: Request) {
       : /high demand|overloaded/i.test(raw)
         ? "模型现在比较忙，请过一会儿再试，或直接打电话 0416 575 688。"
         : "服务暂时不可用，请稍后再试，或直接打电话 0416 575 688 联系我们。";
-    return Response.json({ error: friendly }, { status: 502 });
+    return jsonWithCors(req, { error: friendly }, 502);
   }
 }
