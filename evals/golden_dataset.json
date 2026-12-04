@@ -41,8 +41,7 @@
         "Anna",
         "周六",
         "8:00",
-        "17:00",
-        "周日休息"
+        "17:00"
       ],
       "expected_tool": null,
       "id": "rag-anna-saturday",
