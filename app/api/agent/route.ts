@@ -118,11 +118,22 @@ export async function POST(req: Request) {
       ? `\n\n## 已知学员画像（已有信息不要重复追问；新信息用 update_student_profile 更新）\n${JSON.stringify(knownProfile)}`
       : "";
 
+  // 当前日期（澳大利亚悉尼时间）：模型没有“今天”的概念，必须显式给，
+  // 否则“这周日/明天/下周”等相对日期算不准，check_availability 会拿到错误的日期。
+  const today = new Date().toLocaleDateString("zh-CN", {
+    timeZone: "Australia/Sydney",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    weekday: "long",
+  });
+  const dateBlock = `\n\n今天是 ${today}（澳大利亚悉尼时间）。计算“今天/明天/本周日/下周”等相对日期时以此为准；传给工具的日期用 YYYY-MM-DD 格式。`;
+
   try {
     const result = await traceAgentCall("new-student-consultation", async () => {
       return generateText({
         model: google(MODEL_ID),
-        system: SYSTEM_PROMPT + profileBlock,
+        system: SYSTEM_PROMPT + dateBlock + profileBlock,
         messages,
         tools: {
           check_availability: checkAvailabilityTool,
