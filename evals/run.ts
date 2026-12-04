@@ -3,12 +3,15 @@
 //   npm run eval
 // 没有 key 时直接退出并报错，不会编造结果。
 // 评分方式：
-//   - expected_facts：回复文本里必须逐字出现（忽略空白字符后子串匹配）；
-//     模型换一种说法也可能判失败，失败时请人工看一眼回复再定。
+//   - expected_facts：原子短词条（单个词、数字或专有名词），回复文本里必须
+//     逐字出现（忽略空白字符后子串匹配）；不要在数据集里写整句固定写法，
+//     模型换一种说法也会判失败。
 //   - expected_tool：本轮调用过的工具名里必须包含该工具。
 //   - expected_slots：两处验证，一是模型经 update_student_profile 合并后的画像
 //     （与生产路由同一机制，没调工具或合错值都判失败），二是用
 //     studentProfileSchema 对原问题再做一次结构化提取（generateObject），逐项比对。
+//     未更新的槽位若期望值等于默认值（urgency normal、needsHumanHandoff false）
+//     算通过——默认值不需要模型显式更新。
 // 注意：评测会真实调用模型（产生少量 API 用量），且 check_availability 在没有
 // Cal.com key 时返回“未配置”——这不影响 tool 类用例的评分（只看是否调用了工具）。
 
@@ -79,6 +82,12 @@ const DATASET = JSON.parse(
 
 const stripSpace = (s: string) => s.replace(/\s+/g, "");
 
+// 槽位默认值：没提到的槽位按默认值算通过，不需要模型显式更新。
+const SLOT_DEFAULTS: Record<string, string | number | boolean> = {
+  urgency: "normal",
+  needsHumanHandoff: false,
+};
+
 async function runCase(c: GoldenCase): Promise<CaseResult> {
   const details: string[] = [];
   try {
@@ -125,6 +134,13 @@ async function runCase(c: GoldenCase): Promise<CaseResult> {
       } else {
         for (const [key, expected] of Object.entries(c.expected_slots)) {
           const got = (evalProfile as Record<string, unknown>)[key];
+          if (
+            got === undefined &&
+            SLOT_DEFAULTS[key] !== undefined &&
+            String(SLOT_DEFAULTS[key]) === String(expected)
+          ) {
+            continue;
+          }
           if (String(got) !== String(expected)) {
             details.push(
               `画像槽位 ${key}：期望 ${expected}，实际 ${got ?? "未更新"}`,
