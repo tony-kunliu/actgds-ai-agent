@@ -83,6 +83,7 @@ export const calculateCommuteTool = tool({
 
     try {
       // 串行查两个地点（Nominatim 限流 1 请求/秒，见上面节流）。
+      const t0 = Date.now();
       const from = await geocode(suburb);
       const to = await geocode(destination);
       if (!from || !to) {
@@ -123,6 +124,10 @@ export const calculateCommuteTool = tool({
       }
 
       const estimateMinutes = Math.round(durationSec / 60);
+      console.log("[calculate_commute]", {
+        ms: Date.now() - t0,
+        estimateMinutes,
+      });
       return {
         suburb,
         destination,
@@ -131,6 +136,7 @@ export const calculateCommuteTool = tool({
         note: `驾车约 ${estimateMinutes} 分钟（按当前路况估算，约数；具体接送安排以教练确认为准）。`,
       };
     } catch {
+      console.log("[calculate_commute]", { failed: true });
       return {
         suburb,
         destination,
