@@ -18,8 +18,11 @@ import { traceAgentCall } from "@/lib/agent/observability";
 // 模型：Google Gemini（Tony 用 Google AI Pro，没有 OpenAI key）。
 // 模型 ID 只改下面 MODEL_ID 一行；当前是稳定版 Flash 模型 gemini-3.8-flash
 // （Google 官方模型页 2026-12-03：Stable；gemini-2.5-flash 已弃用，gemini-3-flash 仍是 Preview）。
-// 免费 key 的日限额只有 20 次（gemini-3.8-flash），超了会返回配额错误；
-// 正式用建议给 Google Cloud 项目开按量付费，见 docs/deployment.md。
+// 计费：Google AI Pro 账号，付费 Tier 1 + AI Studio Prepay 已充值 $8（2026-12-05）；
+// 额度与充值见 docs/deployment.md。
+// 防刷：CORS 只防浏览器，防不住脚本/curl 直调——真正的门是下面的内部密钥头
+// x-gds-internal（值取 Worker secret INTERNAL_AGENT_SECRET；没配该 secret 时
+// 不拦截，方便本地开发；正式站配好后，无密钥头的直连请求一律 403）。
 
 const MODEL_ID = "gemini-3.8-flash";
 
@@ -65,13 +68,21 @@ export async function OPTIONS(req: Request) {
     headers: {
       ...corsHeaders(req),
       "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Gds-Internal",
       "Access-Control-Max-Age": "86400",
     },
   });
 }
 
 export async function POST(req: Request) {
+  // 内部密钥头：官网代理（Service Binding）每次调用都带；没配 secret 时不拦截。
+  const internalSecret = process.env.INTERNAL_AGENT_SECRET;
+  if (internalSecret) {
+    if (req.headers.get("x-gds-internal") !== internalSecret) {
+      return jsonWithCors(req, { error: "未授权。" }, 403);
+    }
+  }
+
   if (!process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
     return jsonWithCors(
       req,
@@ -129,6 +140,7 @@ export async function POST(req: Request) {
   });
   const dateBlock = `\n\n今天是 ${today}（澳大利亚悉尼时间）。计算“今天/明天/本周日/下周”等相对日期时以此为准；传给工具的日期用 YYYY-MM-DD 格式。`;
 
+  const t0 = Date.now();
   try {
     const result = await traceAgentCall("new-student-consultation", async () => {
       return generateText({
@@ -143,10 +155,22 @@ export async function POST(req: Request) {
         },
         // 多步工具调用：先查空闲/通勤，再组织回复
         stopWhen: stepCountIs(5),
-        // 失败只重试 1 次：免费 key 日限额只有 20 次，重试白白烧额度
+        // 失败只重试 1 次：重试白白烧额度
         maxRetries: 1,
         experimental_telemetry: { isEnabled: false },
       });
+    });
+
+    const toolCalls = result.steps.flatMap((s) =>
+      s.toolCalls.map((c) => c.toolName),
+    );
+    // 匿名计时日志（只记时长、步数、工具名，不记对话内容）：用于定位慢查询，
+    // 把响应压到 5–10 秒量级；工具内部的耗时见各工具文件的 [check_availability] /
+    // [calculate_commute] 日志。
+    console.log("[agent-timing]", {
+      totalMs: Date.now() - t0,
+      steps: result.steps.length,
+      toolCalls,
     });
 
     return jsonWithCors(
@@ -155,7 +179,7 @@ export async function POST(req: Request) {
         reply: result.text,
         knownProfile,
         // 工具调用记录（供前端判断是否已转人工）
-        toolCalls: result.steps.flatMap((s) => s.toolCalls.map((c) => c.toolName)),
+        toolCalls,
       },
       200,
     );
@@ -163,6 +187,7 @@ export async function POST(req: Request) {
     // 模型调用失败时不要返回空 500：把原因写进日志，并给前端一句能看懂的话。
     const raw = err instanceof Error ? err.message : String(err);
     console.error("Agent 调用失败：", raw);
+    console.log("[agent-timing]", { totalMs: Date.now() - t0, failed: true });
     const friendly = /quota|RATE_LIMIT_EXCEEDED|配额/i.test(raw)
       ? "今天的咨询量已满，请明天再试，或直接打电话 0416 575 688 联系我们。"
       : /high demand|overloaded/i.test(raw)
