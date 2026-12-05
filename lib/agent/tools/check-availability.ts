@@ -74,6 +74,7 @@ export const checkAvailabilityTool = tool({
         format: "range",
         duration: String(durationMinutes),
       });
+      const fetchT0 = Date.now();
       const res = await fetch(`https://api.cal.com/v2/slots?${params}`, {
         headers: {
           Authorization: `Bearer ${CAL_API_KEY}`,
@@ -82,6 +83,10 @@ export const checkAvailabilityTool = tool({
       });
 
       if (!res.ok) {
+        console.log("[check_availability]", {
+          fetchMs: Date.now() - fetchT0,
+          status: res.status,
+        });
         return {
           configured: false,
           instructor,
@@ -110,6 +115,11 @@ export const checkAvailabilityTool = tool({
 
       // data 按日期分组；只取所查那天的时段（format=range 返回 {start, end}）。
       const daySlots = body.data[date] ?? [];
+      console.log("[check_availability]", {
+        fetchMs: Date.now() - fetchT0,
+        status: res.status,
+        slots: daySlots.length,
+      });
       const matching = time
         ? daySlots.filter((s) => s.start.slice(11, 16) === time)
         : daySlots;
