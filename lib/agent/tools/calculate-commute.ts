@@ -11,6 +11,11 @@ const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
 const OSRM_URL = "https://router.project-osrm.org/route/v1/driving";
 const USER_AGENT = "actgds-ai-agent/0.1 (contact: info@actgds.com.au)";
 
+// 每次外部查询超时：Nominatim/OSRM 都是免费服务，偶尔停滞；fetch 本身
+// 没有超时，挂起的查询会拖住整轮 generateText。两个地点串行查、OSRM 再
+// 查一次，最坏约 15 秒，仍在 route.ts 的 generateText 总超时（45 秒）之内。
+const FETCH_TIMEOUT_MS = 5_000;
+
 // Nominatim 使用政策：最多 1 请求/秒。串行查、两次请求之间至少间隔 1.1 秒。
 let lastNominatimAt = 0;
 async function nominatimFetch(url: string) {
@@ -19,6 +24,7 @@ async function nominatimFetch(url: string) {
   lastNominatimAt = Date.now();
   return fetch(url, {
     headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
 }
 
@@ -48,7 +54,15 @@ async function geocode(
       const lon = Number(data[0].lon);
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
       return { lat, lon };
-    } catch {
+    } catch (err) {
+      // 超时说明 Nominatim 停滞了，换写法重试也没用，直接失败，让外层
+      // 返回 estimateMinutes: null；不要把超时伪装成“查不到地名”。
+      if (
+        err instanceof Error &&
+        (err.name === "AbortError" || /abort/i.test(err.message))
+      ) {
+        throw err;
+      }
       continue;
     }
   }
@@ -100,6 +114,7 @@ export const calculateCommuteTool = tool({
         `${OSRM_URL}/${from.lon},${from.lat};${to.lon},${to.lat}?overview=false`;
       const res = await fetch(url, {
         headers: { "User-Agent": USER_AGENT },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!res.ok) {
         return {
@@ -135,8 +150,13 @@ export const calculateCommuteTool = tool({
         estimateMinutes,
         note: `驾车约 ${estimateMinutes} 分钟（按当前路况估算，约数；具体接送安排以教练确认为准）。`,
       };
-    } catch {
-      console.log("[calculate_commute]", { failed: true });
+    } catch (err) {
+      console.log("[calculate_commute]", {
+        failed: true,
+        timedOut:
+          err instanceof Error &&
+          (err.name === "AbortError" || /abort/i.test(err.message)),
+      });
       return {
         suburb,
         destination,
