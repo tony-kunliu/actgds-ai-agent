@@ -26,6 +26,12 @@ import { traceAgentCall } from "@/lib/agent/observability";
 
 const MODEL_ID = "gemini-3.8-flash";
 
+// generateText 总超时：网站代理约 60 秒超时，Worker 必须先返回明确错误。
+// AI SDK v5 的 generateText 本身不设超时；上游（Gemini）一旦停滞，fetch
+// 永远不 resolve，catch 永远不会执行，Worker 会一直挂起。AbortSignal.timeout
+// 让它在超时后快速失败，而不是无限等待。
+const GENERATE_TIMEOUT_MS = 45_000;
+
 // CORS 白名单：只有官网和本地开发能调这个接口。
 const CORS_ALLOWLIST = [
   "https://actgds.com",
@@ -158,6 +164,9 @@ export async function POST(req: Request) {
         // 失败只重试 1 次：重试白白烧额度
         maxRetries: 1,
         experimental_telemetry: { isEnabled: false },
+        // 总超时（含重试）：超时后 generateText 以 AbortError 失败，
+        // 走下方 catch 返回 502，不再无限挂起。
+        abortSignal: AbortSignal.timeout(GENERATE_TIMEOUT_MS),
       });
     });
 
@@ -186,13 +195,27 @@ export async function POST(req: Request) {
   } catch (err) {
     // 模型调用失败时不要返回空 500：把原因写进日志，并给前端一句能看懂的话。
     const raw = err instanceof Error ? err.message : String(err);
+    // 超时要单独识别：AbortSignal.timeout 触发时 generateText 以 AbortError
+    // 失败；超时说明上游一直没有返回，和配额/过载是两回事，日志和返回
+    // 文案都要区分开，否则下次挂起还是定位不到。
+    const timedOut =
+      err instanceof Error &&
+      (err.name === "AbortError" ||
+        err.name === "TimeoutError" ||
+        /abort/i.test(raw));
     console.error("Agent 调用失败：", raw);
-    console.log("[agent-timing]", { totalMs: Date.now() - t0, failed: true });
-    const friendly = /quota|RATE_LIMIT_EXCEEDED|配额/i.test(raw)
+    console.log("[agent-timing]", {
+      totalMs: Date.now() - t0,
+      failed: true,
+      timedOut,
+    });
+    const friendly = timedOut
+      ? "请求超时了，请稍后再试一次，或直接打电话 0416 575 688 联系我们。"
+      : /quota|RATE_LIMIT_EXCEEDED|配额/i.test(raw)
       ? "今天的咨询量已满，请明天再试，或直接打电话 0416 575 688 联系我们。"
       : /high demand|overloaded/i.test(raw)
-        ? "模型现在比较忙，请过一会儿再试，或直接打电话 0416 575 688。"
-        : "服务暂时不可用，请稍后再试，或直接打电话 0416 575 688 联系我们。";
+      ? "模型现在比较忙，请过一会儿再试，或直接打电话 0416 575 688。"
+      : "服务暂时不可用，请稍后再试，或直接打电话 0416 575 688 联系我们。";
     return jsonWithCors(req, { error: friendly }, 502);
   }
 }

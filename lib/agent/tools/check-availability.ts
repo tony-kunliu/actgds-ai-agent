@@ -24,6 +24,11 @@ const CONTACT_NOTE =
   "请转人工确认：Tony 0416 575 688 / Anna 0425 404 920。";
 const TIME_ZONE = "Australia/Sydney";
 
+// Cal.com 查询超时：上游偶尔会停滞；fetch 本身没有超时，挂起的查询会
+// 拖住整轮 generateText。超时后走下面 catch 返回 configured: false，
+// 模型照常回答，不会整轮 502。
+const FETCH_TIMEOUT_MS = 8_000;
+
 interface CalSlotsResponse {
   status?: string;
   data?: Record<string, Array<{ start: string; end: string }>>;
@@ -80,6 +85,7 @@ export const checkAvailabilityTool = tool({
           Authorization: `Bearer ${CAL_API_KEY}`,
           "cal-api-version": "2024-09-04",
         },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
 
       if (!res.ok) {
@@ -138,14 +144,22 @@ export const checkAvailabilityTool = tool({
           ? `${date} ${time ? `${time} 有空` : `共有 ${slots.length} 个可约时段`}（${durationMinutes} 分钟，以 Cal.com 实时日历为准）。`
           : `${date}${time ? ` ${time}` : ""} 已约满（已查过 Cal.com 实时日历，当天没有可约时段，不是系统故障）。请直接告诉学员当天已满，并问他想换哪天；不要说系统读不到日历，也不要马上转人工——只有学员明确要求找真人，或连续两次都约不上，才调 escalate_to_human。`,
       };
-    } catch {
+    } catch (err) {
+      // 超时（AbortSignal.timeout）与其它网络失败要区分：超时说明 Cal.com
+      // 一直没有返回，下次定位能直接看到。
+      const timedOut =
+        err instanceof Error &&
+        (err.name === "AbortError" || /abort/i.test(err.message));
+      console.log("[check_availability]", { failed: true, timedOut });
       return {
         configured: false,
         instructor,
         date,
         available: null,
         slots: [],
-        note: `Cal.com 查询出错（网络或服务异常）。${CONTACT_NOTE}`,
+        note: timedOut
+          ? `Cal.com 查询超时（${FETCH_TIMEOUT_MS / 1000} 秒内没有返回）。${CONTACT_NOTE}`
+          : `Cal.com 查询出错（网络或服务异常）。${CONTACT_NOTE}`,
       };
     }
   },
