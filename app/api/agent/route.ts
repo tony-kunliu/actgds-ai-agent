@@ -16,15 +16,20 @@ import { traceAgentCall } from "@/lib/agent/observability";
 // 嵌入 actgds.com.au：官网前端把学员消息 POST 到这里，返回 Agent 回复。
 // 事实来源：docs/knowledge-base/（RAG 语料）；不知道的事实一律转人工，不许编。
 // 模型：Google Gemini（Tony 用 Google AI Pro，没有 OpenAI key）。
-// 模型 ID 只改下面 MODEL_ID 一行；当前是稳定版 Flash 模型 gemini-3.8-flash
-// （Google 官方模型页 2026-12-03：Stable；gemini-2.5-flash 已弃用，gemini-3-flash 仍是 Preview）。
 // 计费：Google AI Pro 账号，付费 Tier 1 + AI Studio Prepay 已充值 $8（2026-12-05）；
 // 额度与充值见 docs/deployment.md。
 // 防刷：CORS 只防浏览器，防不住脚本/curl 直调——真正的门是下面的内部密钥头
 // x-gds-internal（值取 Worker secret INTERNAL_AGENT_SECRET；没配该 secret 时
 // 不拦截，方便本地开发；正式站配好后，无密钥头的直连请求一律 403）。
 
-const MODEL_ID = "gemini-3.8-flash";
+// 默认模型：gemini-3.5-flash-lite（默认 MINIMAL thinking、低延迟、Free tier 有独立限额）；
+// 原 gemini-3.8-flash 在当前 Free tier 项目上服务端真实延迟 p50 约 101 秒，远超 45 秒超时。
+// 支持通过环境变量 GEMINI_MODEL_ID 在运行时覆盖（在请求内读取，确保 Workers/OpenNext 生效）。
+const DEFAULT_MODEL_ID = "gemini-3.5-flash-lite";
+
+function getModelId(): string {
+  return process.env.GEMINI_MODEL_ID?.trim() || DEFAULT_MODEL_ID;
+}
 
 // generateText 总超时：网站代理约 60 秒超时，Worker 必须先返回明确错误。
 // AI SDK v5 的 generateText 本身不设超时；上游（Gemini）一旦停滞，fetch
@@ -150,7 +155,7 @@ export async function POST(req: Request) {
   try {
     const result = await traceAgentCall("new-student-consultation", async () => {
       return generateText({
-        model: google(MODEL_ID),
+        model: google(getModelId()),
         system: SYSTEM_PROMPT + dateBlock + profileBlock,
         messages,
         tools: {
