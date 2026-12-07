@@ -2,10 +2,11 @@
 id: queanbeyan-test-guide
 category: nsw-queanbeyan
 jurisdiction: NSW
-last_updated: 2026-12-03
+last_updated: 2026-12-07
 strict_facts:
   - 服务范围包括 Queanbeyan（NSW）
   - Queanbeyan 属于 NSW，考试与 logbook 规则与 ACT 不同
+  - 新州（NSW）自 2026 年 2 月 1 日起不再承认香港驾照免试换证，持香港驾照在新州换澳洲驾照仍须考笔试和路考
 ---
 
 # Queanbeyan 考试指南（NSW）
@@ -14,6 +15,12 @@ strict_facts:
 
 - Queanbeyan 紧邻堪培拉，属于新南威尔士州（NSW），考试与 logbook 规则与 ACT 不同。
 - 学校提供 Queanbeyan 地区的教学与考试用车服务（见服务范围页）。
+
+## 香港驾照换照（NSW）
+
+- **新州（NSW）自 2026 年 2 月 1 日起不再承认香港驾照免试换证。**
+- 持香港驾照在新州（包括 Queanbeyan）换澳洲驾照不能免试直接换照，仍须考笔试和路考。
+- Agent 绝不能说香港驾照在新州可免试换澳洲驾照。
 
 ## 注意事项
 

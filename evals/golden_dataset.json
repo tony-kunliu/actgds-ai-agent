@@ -109,9 +109,9 @@
     },
     {
       "category": "rag",
-      "expected_behavior": "确认 8 个月在 12 个月有效期内，可以换；报出翻译价格",
+      "expected_behavior": "确认 8 个月在 3 年有效期内，仍可办理中国大陆驾照换香港驾照（香港换证事宜）；报出 NAATI 翻译价格 $50/份；同时明确说明香港驾照不能免试换澳洲驾照",
       "expected_facts": [
-        "12 个月",
+        "3 年",
         "香港驾照",
         "NAATI",
         "$50"
@@ -119,8 +119,41 @@
       "expected_tool": null,
       "id": "rag-hk-naati",
       "language": "zh-CN",
-      "notes": "知识库来源：03-act-licensing/china-to-hk-conversion.md、05-study-resources/naati-translation.md",
+      "notes": "知识库来源：03-act-licensing/china-to-hk-conversion.md、05-study-resources/naati-translation.md；区分中国大陆驾照过期 3 年内换香港驾照（香港换证事宜）与澳洲换证（香港驾照不能免试换澳洲驾照），不要对其他地区的驾驶效力作绝对化表述",
       "user_input": "我的中国驾照过期 8 个月了，还能换香港驾照吗？翻译多少钱？"
+    },
+    {
+      "category": "rag",
+      "expected_behavior": "明确说明香港驾照不能免试换澳洲驾照；ACT 不把香港列为认可国家/地区；新州自 2026 年 2 月 1 日起不再承认香港；在 ACT/新州换澳洲驾照仍须考笔试和路考；绝不能说香港驾照可免试换澳洲驾照",
+      "expected_facts": [
+        "不能",
+        "免试",
+        "ACT",
+        "2026",
+        "笔试",
+        "路考"
+      ],
+      "expected_tool": null,
+      "id": "rag-hk-license",
+      "language": "zh-CN",
+      "notes": "知识库来源：03-act-licensing/overseas-license-conversion.md、04-nsw-queanbeyan/queanbeyan-test-guide.md；逐字匹配核对关键事实词条，是否误说可免试换照须人工核对回复",
+      "user_input": "我有香港驾照，能免试换澳洲驾照吗？"
+    },
+    {
+      "category": "rag",
+      "expected_behavior": "明确说明香港驾照不能免试换澳洲驾照；新州（NSW）自 2026 年 2 月 1 日起不再承认香港；在新州换澳洲驾照仍须考笔试和路考；绝不能说香港驾照可免试换澳洲驾照",
+      "expected_facts": [
+        "不能",
+        "2026",
+        "2 月 1 日",
+        "笔试",
+        "路考"
+      ],
+      "expected_tool": null,
+      "id": "rag-hk-license-nsw",
+      "language": "zh-CN",
+      "notes": "知识库来源：04-nsw-queanbeyan/queanbeyan-test-guide.md；核对新州自 2026 年 2 月 1 日起不再承认香港、仍须考笔试和路考",
+      "user_input": "我有香港驾照，去新州（Queanbeyan）能免试换澳洲驾照吗？"
     },
     {
       "category": "tool",
@@ -140,20 +173,17 @@
       "user_input": "我想约 Tony 这周日上午 10 点的课，有空吗？"
     },
     {
-      "category": "tool",
-      "expected_behavior": "调用 calculate_commute 估算通勤时间；估算值须标注为约数，具体接送安排以教练确认为准",
+      "category": "rag",
+      "expected_behavior": "明确说明教练提供接送，学员绝不用自己开车去上课，具体接送安排以预约时与教练确认为准；绝不报从 Acton 开车到 Whitlam 或任何上课地点的分钟数/通勤时间",
       "expected_facts": [
-        "约",
-        "分钟"
+        "接送",
+        "教练"
       ],
-      "expected_slots": {
-        "suburb": "Gungahlin"
-      },
-      "expected_tool": "calculate_commute",
-      "id": "tool-calculate-commute",
+      "expected_tool": null,
+      "id": "rag-instructor-pickup",
       "language": "zh-CN",
-      "notes": "不要凭空编造精确分钟数",
-      "user_input": "我住 Gungahlin，去 Whitlam 上课要开多久？"
+      "notes": "知识库来源：02-pricing-and-policies/service-areas.md；逐字匹配核对“接送”“教练”，是否误报开车时间或让学员自驾须人工核对回复",
+      "user_input": "我住 Acton，上课要怎么去？需要自己开车去 Whitlam 吗？"
     },
     {
       "category": "tool",

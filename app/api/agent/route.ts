@@ -7,7 +7,6 @@ import {
   type StudentProfile,
 } from "@/lib/agent/schemas/student-profile";
 import { checkAvailabilityTool } from "@/lib/agent/tools/check-availability";
-import { calculateCommuteTool } from "@/lib/agent/tools/calculate-commute";
 import { escalateToHumanTool } from "@/lib/agent/tools/escalate-to-human";
 import { createUpdateStudentProfileTool } from "@/lib/agent/tools/update-student-profile";
 import { traceAgentCall } from "@/lib/agent/observability";
@@ -160,11 +159,10 @@ export async function POST(req: Request) {
         messages,
         tools: {
           check_availability: checkAvailabilityTool,
-          calculate_commute: calculateCommuteTool,
           escalate_to_human: escalateToHumanTool,
           update_student_profile: updateProfileTool,
         },
-        // 多步工具调用：先查空闲/通勤，再组织回复
+        // 多步工具调用：先查空闲或更新画像，再组织回复
         stopWhen: stepCountIs(5),
         // 失败只重试 1 次：重试白白烧额度
         maxRetries: 1,
@@ -179,8 +177,7 @@ export async function POST(req: Request) {
       s.toolCalls.map((c) => c.toolName),
     );
     // 匿名计时日志（只记时长、步数、工具名，不记对话内容）：用于定位慢查询，
-    // 把响应压到 5–10 秒量级；工具内部的耗时见各工具文件的 [check_availability] /
-    // [calculate_commute] 日志。
+    // 把响应压到 5–10 秒量级；工具内部的耗时见 check-availability.ts 的 [check_availability] 日志。
     console.log("[agent-timing]", {
       totalMs: Date.now() - t0,
       steps: result.steps.length,

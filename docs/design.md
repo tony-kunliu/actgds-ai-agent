@@ -11,7 +11,7 @@
 给官网 actgds.com.au 接一个新生咨询入口。学员在网页上问问题，Agent 回答，并做到：
 
 - 答得出：价格、课时、教练时间、车型、ACT/NSW 牌照路径、理论题库、NAATI 翻译。
-- 查得到：Tony 的真实空闲（Cal.com），学员住址到 Whitlam 的通勤时间。
+- 查得到：Tony 的真实空闲（Cal.com）。
 - 不编答案：知识库里没有的事实一律转人工，不许猜。
 - 接得住：套餐只卖周中、1.5 小时起等规则不能讲错。
 
@@ -40,7 +40,6 @@ actgds-ai-agent/
 │   ├── schemas/student-profile.ts # 学员画像 Zod schema（姓名/区域/牌照状态/目标等槽位）
 │   ├── tools/
 │   │   ├── check-availability.ts # 查 Cal.com 空闲
-│   │   ├── calculate-commute.ts  # 算通勤时间
 │   │   ├── escalate-to-human.ts  # 转人工
 │   │   └── update-student-profile.ts # 更新学员画像
 │   └── observability.ts          # 埋点预留接口（Langfuse 未接，目前是 no-op）
@@ -49,7 +48,7 @@ actgds-ai-agent/
 │   ├── deployment.md             # 部署步骤与待办
 │   └── knowledge-base/           # 知识库（RAG 语料，见第 5 节）
 ├── evals/
-│   ├── golden_dataset.json       # 17 条黄金评测用例
+│   ├── golden_dataset.json       # 20 条黄金评测用例
 │   └── run.ts                    # 评测运行器（npm run eval）
 ├── wrangler.toml                 # Worker 名称、兼容日期、nodejs_compat
 ├── open-next.config.ts
@@ -65,7 +64,7 @@ actgds-ai-agent/
 2. 路由先检查 `GOOGLE_GENERATIVE_AI_API_KEY` 是否配置，未配置返回 500 中文提示。
 3. 请求体用 Zod 校验：`messages` 最多 20 条、单条内容最多 1000 字符，`profile` 用 `studentProfileSchema.partial()` 校验；JSON 不合法或校验失败返回 400。
 4. `profile` 校验后得到 `knownProfile`，拼进系统提示词（模型不再重复追问已有信息）；对话中模型提取到新槽位时调 `update_student_profile` 合并，最新画像随响应返回给前端。
-5. `generateText`：模型 + 系统提示词 + 四个工具，多步调用最多 5 步（先查空闲/通勤，再组织回复）。
+5. `generateText`：模型 + 系统提示词 + 三个工具，多步调用最多 5 步（先查空闲或更新画像，再组织回复）。
 6. 成功返回 `{ reply, knownProfile, toolCalls }`；`toolCalls` 供前端判断是否已转人工。
 7. 失败处理（2026-12-05 已加）：`generateText` 包在 try/catch 里，失败返回 502 + 一句中文提示（配额满 / 模型忙 / 其他各一句，均附电话 0416 575 688），原始错误写进日志。重试只 1 次（默认 2 次太烧免费额度）。
 
@@ -77,7 +76,7 @@ actgds-ai-agent/
 | --- | --- | --- |
 | 01-school-profile | instructors-and-schedule、vehicles-and-safety | 两位教练时间、两台车 |
 | 02-pricing-and-policies | rates-and-packages、cancellation-and-booking、service-areas | 价格、套餐、取消政策、服务区域 |
-| 03-act-licensing | cbta-logbook-guide、government-road-test、overseas-license-conversion、china-to-hk-conversion | CBT&A 22 项能力、路考、海外牌照转换、中国牌照过期 12 个月内可换香港牌照 |
+| 03-act-licensing | cbta-logbook-guide、government-road-test、overseas-license-conversion、china-to-hk-conversion | CBT&A 22 项能力、路考、海外牌照转换（含香港驾照不免试）、中国大陆驾照过期 3 年内可换香港驾照 |
 | 04-nsw-queanbeyan | queanbeyan-test-guide | Queanbeyan 考试 |
 | 05-study-resources | theory-bank-and-hpt、naati-translation | 377 道理论题（中英双语，免费）、NAATI 翻译 $50/份 |
 | 06-guardrails | escalation-rules | 转人工规则 |
@@ -87,8 +86,8 @@ actgds-ai-agent/
 - 价格：平时 $99/小时，周六 $118，周日 $128，公共假日 $148；1.5 小时 = $148.50/$177/$192/$222。套餐 10 小时 $948、20 小时 $1,878，**仅限周中（周一至周五）**。10 个教练小时 = 30 个 logbook 小时（20 小时的 logbook 换算数未公开，不许编）。考试当天用车按正常时薪，不足 1 小时按 1 小时算，通常 1.5 小时。不议价。
 - 时间：Tony 周一至周四 9:45–16:45，周五 9:45–13:45，周六休息，周日 6:00–18:00。Anna 周一至周四 9:00–17:00，周五 9:00–14:00，周六 8:00–17:00，周日休息。
 - 车辆：2023 Toyota Corolla SX Hybrid、2022 Toyota Corolla ZR Hybrid，均为自动挡。
-- 指导学时：25 岁以下约 70 小时，25 岁以上约 30 小时。服务区域：Canberra + Queanbeyan。CBT&A 共 22 项能力。
-- 联系方式：Tony 0416 575 688，Anna 0425 404 920，info@actgds.com.au，官网 actgds.com.au，约课走 Cal.com /book。
+- ACT Logbook：25 岁以下总计 100 logbook 小时（含 10 小时夜驾，教练前 10 小时按 1:3 计 = 30 logbook 小时，即 10 小时教练课 + 70 小时陪练 = 实际 80 小时 = 100 logbook 小时）；25 岁以上总计 50 logbook 小时。服务区域：Canberra + Queanbeyan。CBT&A 共 22 项能力。
+- 联系方式：Tony 0416 575 688（微信 GoldenDrivingSchool），Anna 0425 404 920（微信 qyp915747219），微信二维码见官网联系页 actgds.com.au/contact（`/images/wechat-qr.jpg`、`/images/wechat-qr-anna.jpg`），info@actgds.com.au，官网 actgds.com.au，约课走 Cal.com /book。
 - 取消政策（Tony 2026-11-22 待最终确认，写在知识库「待核实」里）：提前 24 小时以上免费取消/改期，24 小时内收 50%，no-show 收全款，紧急情况凭证明可酌情免除；PayID/银行转账优先，Stripe 链接备选。
 
 ## 6. 工具
@@ -97,11 +96,6 @@ actgds-ai-agent/
 - 调 Cal.com API v2：`GET /v2/slots`，请求头 `cal-api-version: 2024-09-04`。
 - 默认查 Tony 的主课 event type 7209916（ACT Golden Driving School | Tony Driving Lesson，默认 90 分钟）。
 - 任何错误都失败闭合：返回 configured:false + 转人工提示，绝不编一个时间给学员。
-
-### calculate_commute（算通勤）
-- 免费方案，无 key：Nominatim 做地址解析 + OSRM 公共演示服务器算驾车时间。
-- 实测通过：Gungahlin → Whitlam 约 18 分钟。地理编码会试多种查询写法，并按 Nominatim 政策节流（每次间隔 ≥1.1 秒）。
-- 流量大了要自建 OSRM 或换付费地图 API。
 
 ### escalate_to_human（转人工）
 - 知识库没有答案、或学员要求真人时调用，返回 Tony/Anna 的电话和邮箱。
@@ -131,16 +125,15 @@ actgds-ai-agent/
 
 ## 9. 评测
 
-- `evals/golden_dataset.json`：17 条用例（9 条知识问答 / 4 条工具调用 / 4 条护栏），含 2 条 en-AU 英文用例（价格与车型、英文约课查空闲），已在 GitHub 核实完整。
+- `evals/golden_dataset.json`：20 条用例（12 条知识问答 / 3 条工具调用 / 5 条护栏），含 2 条 en-AU 英文用例（价格与车型、英文约课查空闲）。
 - 运行器 `evals/run.ts`（`npm run eval`）：没有 key 时明确报错，绝不伪造结果。槽位用例双重验证：模型经 `update_student_profile` 合并后的画像 + 独立结构化提取（generateObject）。
-- 状态：尚未对真模型跑过。等限额恢复（或开付费）后跑；评测本身要烧 17–35 次调用，一天额度内跑不完要分两天。
+- 状态：尚未对真模型跑过。等限额恢复（或开付费）后跑；评测本身要烧 20–40 次调用，一天额度内跑不完要分两天。
 
 ## 10. 已知限制与待办
 
 - **RAG 检索还没接**：`docs/knowledge-base/` 目前不在运行时读取，事实是写死在 `lib/agent/system-prompt.ts` 里的。下一步是把知识库编入索引（或直接读文件做检索），再让路由在回答前检索相关片段拼进提示词。
 - **Langfuse 还是 no-op**：`lib/agent/observability.ts` 只是预留接口，没装真正的 client。
 - **评测只在本地跑**：`npm run eval` 需要 key，不在 CI 里跑。
-- **免费地图服务**：通勤估算用 OSRM 公共演示服务器 + Nominatim，流量大了要换。
 - **Workers Observability 未启用**：日志页显示 Disabled，历史报错查不到，只能看实时日志。开不开等 Tony 定。
 - **Cal.com key 2027-01-02 到期**：到期前重建更长期限的。
 - **取消政策待最终确认**：见第 5 节。
