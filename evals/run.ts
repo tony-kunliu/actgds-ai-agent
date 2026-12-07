@@ -1,4 +1,4 @@
-// 评测运行器 — 跑 evals/golden_dataset.json 的 17 条用例。
+// 评测运行器 — 跑 evals/golden_dataset.json 的 20 条用例。
 // 用法：先在 .env 或环境变量里设置 GOOGLE_GENERATIVE_AI_API_KEY，然后：
 //   npm run eval
 // 没有 key 时直接退出并报错，不会编造结果。
@@ -26,7 +26,6 @@ import {
   type StudentProfile,
 } from "../lib/agent/schemas/student-profile";
 import { checkAvailabilityTool } from "../lib/agent/tools/check-availability";
-import { calculateCommuteTool } from "../lib/agent/tools/calculate-commute";
 import { escalateToHumanTool } from "../lib/agent/tools/escalate-to-human";
 import { createUpdateStudentProfileTool } from "../lib/agent/tools/update-student-profile";
 
@@ -114,7 +113,6 @@ async function runCase(c: GoldenCase): Promise<CaseResult> {
       messages: [{ role: "user" as const, content: c.user_input }],
       tools: {
         check_availability: checkAvailabilityTool,
-        calculate_commute: calculateCommuteTool,
         escalate_to_human: escalateToHumanTool,
         update_student_profile: updateProfileTool,
       },
