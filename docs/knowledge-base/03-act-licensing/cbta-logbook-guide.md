@@ -2,11 +2,12 @@
 id: cbta-logbook-guide
 category: act-licensing
 jurisdiction: ACT
-last_updated: 2026-12-03
+last_updated: 2026-12-07
 strict_facts:
   - ACT 采用 CBT&A（Competency Based Training and Assessment），共 22 项能力
   - 10 教练小时 = 30 logbook 小时（套餐说明）
-  - 指导性时长：25 岁以下约 70 小时，25 岁以上约 30 小时
+  - ACT Logbook：25 岁以下总计 100 logbook 小时（含 10 小时夜驾）；跟教练学时实际只需开 80 小时（教练前 10 小时按 1:3 计 = 30 logbook 小时，即 10 小时教练课 + 70 小时陪练 = 实际 80 小时 = 100 logbook 小时）
+  - ACT Logbook：25 岁以上总计 50 logbook 小时
 ---
 
 # CBT&A 与 Logbook 指南（ACT）
@@ -18,8 +19,8 @@ strict_facts:
 
 ## Logbook 小时
 
-- 指导性时长：25 岁以下约 70 小时，25 岁以上约 30 小时。
-- 跟教练上的课可以按比例计入 logbook：**10 教练小时 = 30 logbook 小时**。
+- **25 岁以下**：总计 **100 个 logbook 小时**（含 **10 小时夜驾**）。跟教练学时，教练的前 10 小时按 **1:3** 计入 logbook（**10 教练小时 = 30 logbook 小时**），因此实际开车只需 **80 小时**（10 小时教练课 + 70 小时陪练 = 实际 80 小时 = 100 logbook 小时）。
+- **25 岁以上**：总计 **50 个 logbook 小时**。
 - 具体 logbook 填写与申报要求以 ACT 政府最新规定为准。
 
 ## 政府路考 vs CBT&A

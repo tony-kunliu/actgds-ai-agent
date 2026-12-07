@@ -86,8 +86,8 @@ actgds-ai-agent/
 - 价格：平时 $99/小时，周六 $118，周日 $128，公共假日 $148；1.5 小时 = $148.50/$177/$192/$222。套餐 10 小时 $948、20 小时 $1,878，**仅限周中（周一至周五）**。10 个教练小时 = 30 个 logbook 小时（20 小时的 logbook 换算数未公开，不许编）。考试当天用车按正常时薪，不足 1 小时按 1 小时算，通常 1.5 小时。不议价。
 - 时间：Tony 周一至周四 9:45–16:45，周五 9:45–13:45，周六休息，周日 6:00–18:00。Anna 周一至周四 9:00–17:00，周五 9:00–14:00，周六 8:00–17:00，周日休息。
 - 车辆：2023 Toyota Corolla SX Hybrid、2022 Toyota Corolla ZR Hybrid，均为自动挡。
-- 指导学时：25 岁以下约 70 小时，25 岁以上约 30 小时。服务区域：Canberra + Queanbeyan。CBT&A 共 22 项能力。
-- 联系方式：Tony 0416 575 688，Anna 0425 404 920，info@actgds.com.au，官网 actgds.com.au，约课走 Cal.com /book。
+- ACT Logbook：25 岁以下总计 100 logbook 小时（含 10 小时夜驾，教练前 10 小时按 1:3 计 = 30 logbook 小时，即 10 小时教练课 + 70 小时陪练 = 实际 80 小时 = 100 logbook 小时）；25 岁以上总计 50 logbook 小时。服务区域：Canberra + Queanbeyan。CBT&A 共 22 项能力。
+- 联系方式：Tony 0416 575 688（微信 GoldenDrivingSchool），Anna 0425 404 920（微信 qyp915747219），微信二维码见官网联系页 actgds.com.au/contact（`/images/wechat-qr.jpg`、`/images/wechat-qr-anna.jpg`），info@actgds.com.au，官网 actgds.com.au，约课走 Cal.com /book。
 - 取消政策（Tony 2026-11-22 待最终确认，写在知识库「待核实」里）：提前 24 小时以上免费取消/改期，24 小时内收 50%，no-show 收全款，紧急情况凭证明可酌情免除；PayID/银行转账优先，Stripe 链接备选。
 
 ## 6. 工具
