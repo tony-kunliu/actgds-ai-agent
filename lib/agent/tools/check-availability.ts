@@ -9,12 +9,18 @@ import { z } from "zod";
 // Tony 的主课 event type ID 默认 7209916（ACT Golden Driving School |
 // Tony Driving Lesson，默认 90 分钟）；其他：QA 8023251、Secret 7209846、
 // 30 min 7209845、15 min 7209844。
-// Anna 的 event type 不在 Tony 账号里（无团队）：CAL_ANNA_EVENT_TYPE_ID
-// 需用 Anna 自己账号的 key 和 event type ID 另填；Tony 的 key 查不到 Anna
-// 的空闲，未配置时走下面的“未配置转人工”分支，不报错、不编造。
+// Anna 的 event type 不在 Tony 账号里（无团队）：用 Anna 自己账号的
+// CAL_ANNA_API_KEY + CAL_ANNA_EVENT_TYPE_ID；Tony 的 key 查不到 Anna
+// 的空闲。任一教练的 key 或 event type 未配置时走下面的“未配置转人工”
+// 分支，不报错、不编造。
 // 未配置或查询失败时返回 configured: false，绝不编造“有空”。
 
-const CAL_API_KEY = process.env.CAL_API_KEY;
+// 每位教练用自己账号的 API key：Tony 用 CAL_API_KEY，Anna 用
+// CAL_ANNA_API_KEY（未设置时回退到 CAL_API_KEY，仅用于兼容旧配置）。
+const CAL_API_KEYS: Record<string, string | undefined> = {
+  Tony: process.env.CAL_API_KEY,
+  Anna: process.env.CAL_ANNA_API_KEY ?? process.env.CAL_API_KEY,
+};
 const EVENT_TYPES: Record<string, string | undefined> = {
   Tony: process.env.CAL_TONY_EVENT_TYPE_ID ?? "7209916",
   Anna: process.env.CAL_ANNA_EVENT_TYPE_ID,
@@ -47,7 +53,7 @@ export const checkAvailabilityTool = tool({
       .describe("课时长度（分钟），默认 90"),
   }),
   execute: async ({ instructor, date, time, durationMinutes }) => {
-    if (!CAL_API_KEY || !EVENT_TYPES[instructor]) {
+    if (!CAL_API_KEYS[instructor] || !EVENT_TYPES[instructor]) {
       // 未配置时明确返回未配置，绝不编造“有空”。
       return {
         configured: false,
@@ -55,7 +61,7 @@ export const checkAvailabilityTool = tool({
         date,
         available: null,
         slots: [],
-        note: `Cal.com 未配置（缺 CAL_API_KEY 或 event type id）。${CONTACT_NOTE}`,
+        note: `Cal.com 未配置（缺 API key 或 event type id）。${CONTACT_NOTE}`,
       };
     }
 
@@ -82,7 +88,7 @@ export const checkAvailabilityTool = tool({
       const fetchT0 = Date.now();
       const res = await fetch(`https://api.cal.com/v2/slots?${params}`, {
         headers: {
-          Authorization: `Bearer ${CAL_API_KEY}`,
+          Authorization: `Bearer ${CAL_API_KEYS[instructor]}`,
           "cal-api-version": "2024-09-04",
         },
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
