@@ -9,3 +9,6 @@ main = ".open-next/worker.js"
 
 [vars]
 # 非敏感配置可放这里；密钥一律用 `wrangler secret put` 设置，不要写进文件。
+# Anna 的课程 event type ID（ACT Golden Driving School | Anna Driving Lesson）。
+# 曾只放控制台，结果一次部署后丢失导致 Anna 空位查不到；写进配置可防再次丢失。
+CAL_ANNA_EVENT_TYPE_ID = "7219224"
